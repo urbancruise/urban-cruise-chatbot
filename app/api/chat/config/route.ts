@@ -33,7 +33,7 @@ export async function GET() {
       },
       support: {
         liveChatAvailable: mode.mode === "day",
-        videoAvailable: false,
+        videoAvailable: true,
         queueStatus: mode.mode === "day" ? "agent_inbox" : "automated_faq",
       },
     });

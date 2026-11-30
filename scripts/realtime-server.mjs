@@ -8,8 +8,10 @@ const port = Number(process.env.CHATBOT_REALTIME_PORT || 5002);
 const secret = process.env.CHATBOT_REALTIME_SECRET;
 const allowedOrigins = new Set([
   "http://localhost:5001",
+  "http://localhost:5000",
   "http://localhost:3000",
   "http://127.0.0.1:5001",
+  "http://127.0.0.1:5000",
   ...(process.env.CHATBOT_REALTIME_ALLOWED_ORIGINS || "")
     .split(",")
     .map(origin => origin.trim())
