@@ -44,6 +44,46 @@ export async function findVideoCallRoomForTranscript(roomId: string) {
   return rows[0] ?? null;
 }
 
+export interface AgentVideoCallRecord extends DbRow {
+  room_id: string;
+  session_id: number;
+  location_slug: string;
+  status: "active" | "ended";
+  created_at: string;
+  ended_at: string | null;
+  expires_at: string;
+  last_message: string | null;
+}
+
+export async function listAgentVideoCallRecords(agentId: number) {
+  const [rows] = await db.execute<AgentVideoCallRecord[]>(
+    `SELECT r.room_id, r.session_id, s.location_slug, r.status, r.created_at, r.ended_at, r.expires_at,
+       (SELECT m.body FROM chatbot_messages m
+        WHERE m.session_id = r.session_id
+          AND m.message_type IN ('user', 'agent')
+          AND m.created_at >= r.created_at
+          AND m.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY)
+        ORDER BY m.id DESC LIMIT 1) AS last_message
+     FROM chatbot_video_call_rooms r
+     JOIN chatbot_sessions s ON s.id = r.session_id
+     WHERE s.assigned_agent_id = ?
+       AND r.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY)
+     ORDER BY r.created_at DESC
+     LIMIT 100`,
+    [agentId],
+  );
+  return rows.map(row => ({
+    roomId: row.room_id,
+    sessionId: Number(row.session_id),
+    locationSlug: row.location_slug,
+    status: row.status,
+    createdAt: row.created_at,
+    endedAt: row.ended_at,
+    expiresAt: row.expires_at,
+    lastMessage: row.last_message,
+  }));
+}
+
 export async function createVideoCallInvite(
   roomId: string,
   tokenHash: string,

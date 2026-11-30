@@ -4,12 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   FaArrowRight,
-  FaCheckCircle,
   FaCircle,
   FaComments,
   FaHeadset,
   FaLock,
-  FaRegClock,
   FaShieldAlt,
   FaTimes,
   FaVideo,
@@ -30,6 +28,35 @@ interface IncomingVideoCall {
   phone: string;
   scheduledAt?: string;
   roomId?: string;
+}
+
+interface AgentConversation {
+  id: number;
+  location_slug: string;
+  agent_chat_status: "waiting" | "active";
+  assigned_agent_id: number | null;
+  assigned_agent_name: string | null;
+  last_message: string | null;
+  last_message_type: "user" | "assistant" | "agent" | null;
+  last_activity_at: string;
+}
+
+interface ConversationMessage {
+  id: string;
+  author: "user" | "assistant" | "agent";
+  text: string;
+  createdAt: string;
+}
+
+interface VideoCallRecord {
+  roomId: string;
+  sessionId: number;
+  locationSlug: string;
+  status: "active" | "ended";
+  createdAt: string;
+  endedAt: string | null;
+  expiresAt: string;
+  lastMessage: string | null;
 }
 
 type QueueConnection = "connecting" | "connected" | "disconnected" | "error";
@@ -55,6 +82,18 @@ export default function AgentInbox() {
   const [callTranscript, setCallTranscript] = useState<VideoCallMessage[]>([]);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptError, setTranscriptError] = useState("");
+  const [conversations, setConversations] = useState<AgentConversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(true);
+  const [conversationsError, setConversationsError] = useState("");
+  const [selectedConversation, setSelectedConversation] = useState<AgentConversation | null>(null);
+  const [conversationMessages, setConversationMessages] = useState<ConversationMessage[]>([]);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationError, setConversationError] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [conversationActionLoading, setConversationActionLoading] = useState(false);
+  const [videoCallRecords, setVideoCallRecords] = useState<VideoCallRecord[]>([]);
+  const [videoCallRecordsLoading, setVideoCallRecordsLoading] = useState(true);
+  const [videoCallRecordsError, setVideoCallRecordsError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -161,6 +200,55 @@ export default function AgentInbox() {
   }, [agent]);
 
   useEffect(() => {
+    if (!agent) return;
+    let active = true;
+
+    const refreshInbox = async () => {
+      try {
+        const [conversationResponse, videoResponse] = await Promise.all([
+          fetch("/api/agent/conversations?location=all", { cache: "no-store" }),
+          fetch("/api/agent/video-calls", { cache: "no-store" }),
+        ]);
+        const conversationData = await conversationResponse.json() as {
+          conversations?: AgentConversation[];
+          error?: { message?: string };
+        };
+        const videoData = await videoResponse.json() as {
+          calls?: VideoCallRecord[];
+          error?: { message?: string };
+        };
+        if (!active) return;
+        if (!conversationResponse.ok || !conversationData.conversations) {
+          throw new Error(conversationData.error?.message || "Could not load 24×7 chats.");
+        }
+        setConversations(conversationData.conversations);
+        setConversationsError("");
+        if (videoResponse.ok && videoData.calls) {
+          setVideoCallRecords(videoData.calls);
+          setVideoCallRecordsError("");
+        } else {
+          setVideoCallRecordsError(videoData.error?.message || "Could not load video-call records.");
+        }
+      } catch (error) {
+        if (!active) return;
+        setConversationsError(error instanceof Error ? error.message : "Could not load 24×7 chats.");
+      } finally {
+        if (active) {
+          setConversationsLoading(false);
+          setVideoCallRecordsLoading(false);
+        }
+      }
+    };
+
+    void refreshInbox();
+    const interval = window.setInterval(() => void refreshInbox(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [agent]);
+
+  useEffect(() => {
     if (!transcriptRoomId) return;
     let active = true;
     void fetch(`/api/agent/video-rooms/${encodeURIComponent(transcriptRoomId)}/messages`, {
@@ -205,6 +293,83 @@ export default function AgentInbox() {
         : error instanceof Error ? error.message : "Could not accept the call.");
     } finally {
       setAcceptingCall(false);
+    }
+  };
+
+  const openConversation = async (conversation: AgentConversation) => {
+    setSelectedConversation(conversation);
+    setConversationMessages([]);
+    setConversationError("");
+    setConversationLoading(true);
+    try {
+      const response = await fetch(`/api/agent/conversations/${conversation.id}`, { cache: "no-store" });
+      const data = await response.json() as {
+        messages?: ConversationMessage[];
+        error?: { message?: string };
+      };
+      if (!response.ok || !data.messages) {
+        throw new Error(data.error?.message || "Could not load this conversation.");
+      }
+      setConversationMessages(data.messages);
+    } catch (error) {
+      setConversationError(error instanceof Error ? error.message : "Could not load this conversation.");
+    } finally {
+      setConversationLoading(false);
+    }
+  };
+
+  const sendConversationReply = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedConversation || !replyText.trim() || conversationActionLoading) return;
+    setConversationActionLoading(true);
+    setConversationError("");
+    try {
+      const response = await fetch(`/api/agent/conversations/${selectedConversation.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: replyText.trim() }),
+      });
+      const data = await response.json() as {
+        message?: ConversationMessage;
+        error?: { message?: string };
+      };
+      if (!response.ok || !data.message) {
+        throw new Error(data.error?.message || "Could not send the reply.");
+      }
+      setConversationMessages(current => [...current, data.message!]);
+      setReplyText("");
+      setConversations(current => current.map(conversation =>
+        conversation.id === selectedConversation.id
+          ? { ...conversation, agent_chat_status: "active", assigned_agent_id: agent?.id ? Number(agent.id) : conversation.assigned_agent_id, last_message: data.message!.text, last_message_type: "agent", last_activity_at: new Date().toISOString() }
+          : conversation,
+      ));
+    } catch (error) {
+      setConversationError(error instanceof Error ? error.message : "Could not send the reply.");
+    } finally {
+      setConversationActionLoading(false);
+    }
+  };
+
+  const closeConversation = async () => {
+    if (!selectedConversation || conversationActionLoading) return;
+    setConversationActionLoading(true);
+    setConversationError("");
+    try {
+      const response = await fetch(`/api/agent/conversations/${selectedConversation.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "closed" }),
+      });
+      const data = await response.json() as { ok?: boolean; error?: { message?: string } };
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error?.message || "Could not close this conversation.");
+      }
+      setConversations(current => current.filter(conversation => conversation.id !== selectedConversation.id));
+      setSelectedConversation(null);
+    } catch (error) {
+      setConversationError(error instanceof Error ? error.message : "Could not close this conversation.");
+    } finally {
+      setConversationActionLoading(false);
     }
   };
 
@@ -357,10 +522,6 @@ export default function AgentInbox() {
             Agent inbox
             <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#c9e36a]" />
           </div>
-          <div className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65">
-            <FaVideo className="text-white/45" />
-            Video support
-          </div>
         </nav>
 
         <div className="mt-auto rounded-2xl border border-white/10 bg-white/[0.06] p-4">
@@ -419,10 +580,6 @@ export default function AgentInbox() {
                 Make the next traveller’s plan feel a little easier.
               </p>
             </div>
-            <div className="hidden items-center gap-2 rounded-full border border-[#e0e6d8] bg-white px-4 py-2.5 text-xs font-medium text-slate-600 sm:flex">
-              <FaShieldAlt className="text-[#64806d]" />
-              Private agent workspace
-            </div>
           </section>
 
           {queueError && (
@@ -432,39 +589,7 @@ export default function AgentInbox() {
             </div>
           )}
 
-          <section className="relative isolate overflow-hidden rounded-[1.75rem] bg-[#103b35] p-6 text-white shadow-[0_24px_70px_-42px_rgba(16,59,53,0.8)] sm:p-8 lg:p-10">
-            <div className="absolute -right-20 -top-32 -z-10 h-80 w-80 rounded-full border border-white/10" />
-            <div className="absolute right-8 top-8 -z-10 h-44 w-44 rounded-full border border-[#c9e36a]/20" />
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:items-center">
-              <div className="max-w-2xl">
-                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#c9e36a]">A human touch, one journey at a time</p>
-                <h2 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-                  Every great trip starts with feeling understood.
-                </h2>
-                <p className="mt-4 max-w-xl text-sm leading-6 text-white/65">
-                  Your live desk brings travellers and the right travel expert together—one clear conversation at a time.
-                </p>
-                <div className="mt-7 flex flex-wrap gap-2">
-                  <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-2 text-xs text-white/80">Live video calls</span>
-                  <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-2 text-xs text-white/80">Guest invites</span>
-                  <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-2 text-xs text-white/80">Saved chat transcripts</span>
-                </div>
-              </div>
-              <div className="relative mx-auto flex h-48 w-48 items-center justify-center sm:h-56 sm:w-56">
-                <span className="absolute inset-0 rounded-full border border-white/10" />
-                <span className="absolute inset-5 rounded-full border border-[#c9e36a]/20" />
-                <span className="absolute inset-10 rounded-full bg-[#c9e36a]/10" />
-                <span className="relative flex h-20 w-20 items-center justify-center rounded-[1.7rem] bg-[#c9e36a] text-3xl text-[#103b35] shadow-[0_16px_50px_-15px_rgba(201,227,106,0.7)]">
-                  <FaHeadset />
-                </span>
-                <span className="absolute bottom-1 rounded-full border border-white/10 bg-[#17483f] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.15em] text-white/80">
-                  Here when it matters
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.85fr)]">
+          <section className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.85fr)]">
             <article className="rounded-[1.6rem] border border-[#e3e8de] bg-white p-5 shadow-[0_14px_38px_-32px_rgba(23,54,46,0.35)] sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -478,91 +603,101 @@ export default function AgentInbox() {
                 </span>
               </div>
               <div className="mt-6 flex min-h-[235px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#dce4d6] bg-[#f8faf6] px-5 py-8 text-center">
-                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eaf1dd] text-2xl text-[#52704e]">
-                  <FaHeadset />
-                </span>
-                <h3 className="mt-4 text-base font-semibold text-[#29483e]">
-                  {queueConnection === "connected" ? "Your queue is clear" : "Your call desk is getting ready"}
-                </h3>
-                <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                  {queueConnection === "connected"
-                    ? "You’re all caught up. New video requests will arrive here automatically."
-                    : queueError || "Connecting to the secure call queue. Incoming requests will show as soon as you’re online."}
-                </p>
-                <div className="mt-5 flex items-center gap-2 text-xs font-semibold text-[#64806d]">
-                  <FaCircle className={`text-[7px] ${queueStatus.dot}`} />
-                  {queueStatus.label}
-                </div>
+                {conversationsLoading ? (
+                  <>
+                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#a5c947]" />
+                    <p className="mt-3 text-sm text-slate-500">Loading 24×7 chats...</p>
+                  </>
+                ) : conversationsError ? (
+                  <p role="alert" className="max-w-sm text-sm text-rose-700">{conversationsError}</p>
+                ) : conversations.length === 0 ? (
+                  <>
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eaf1dd] text-2xl text-[#52704e]">
+                      <FaHeadset />
+                    </span>
+                    <h3 className="mt-4 text-base font-semibold text-[#29483e]">
+                      {queueConnection === "connected" ? "Your queue is clear" : "Your call desk is getting ready"}
+                    </h3>
+                    <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
+                      {queueConnection === "connected"
+                        ? "You’re all caught up. New 24×7 chats will arrive here automatically."
+                        : queueError || "Connecting to the secure call queue. Incoming requests will show as soon as you’re online."}
+                    </p>
+                  </>
+                ) : (
+                  <div className="max-h-[290px] w-full space-y-3 overflow-y-auto text-left">
+                    {conversations.map(conversation => (
+                      <button
+                        type="button"
+                        key={conversation.id}
+                        onClick={() => void openConversation(conversation)}
+                        className="w-full rounded-2xl border border-[#dde4d6] bg-white p-4 text-left transition hover:border-[#aabd78] hover:bg-[#fbfcf8]"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-bold text-[#29483e]">
+                              {conversation.agent_chat_status === "waiting" ? "Waiting chat" : "Active chat"} · #{conversation.id}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">{conversation.location_slug}</p>
+                          </div>
+                          <time className="shrink-0 text-[10px] text-slate-400">
+                            {new Date(conversation.last_activity_at).toLocaleString()}
+                          </time>
+                        </div>
+                        {conversation.last_message && (
+                          <p className="mt-3 line-clamp-2 text-sm text-slate-600">{conversation.last_message}</p>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </article>
 
             <article className="rounded-[1.6rem] border border-[#e3e8de] bg-white p-5 shadow-[0_14px_38px_-32px_rgba(23,54,46,0.35)] sm:p-7">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f0f3e8] text-lg text-[#55724d]">
-                  <FaVideo />
-                </span>
+              <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.19em] text-[#829176]">Thoughtful by design</p>
-                  <h2 className="mt-1 text-lg font-semibold text-[#183d36]">Your call toolkit</h2>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.19em] text-[#829176]">Video support</p>
+                  <h2 className="mt-1 text-lg font-semibold text-[#183d36]">Recent video-call chats</h2>
                 </div>
               </div>
-              <div className="mt-6 space-y-5">
-                <div className="flex gap-3">
-                  <FaCheckCircle className="mt-0.5 shrink-0 text-sm text-[#7d9a51]" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#29483e]">Bring everyone into the conversation</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">Invite guests or teammates; calls support up to five people.</p>
-                  </div>
+              {videoCallRecordsLoading ? (
+                <p className="mt-5 text-sm text-slate-500">Loading video-call records...</p>
+              ) : videoCallRecordsError ? (
+                <p role="alert" className="mt-5 text-sm text-rose-700">{videoCallRecordsError}</p>
+              ) : videoCallRecords.length === 0 ? (
+                <p className="mt-5 rounded-xl bg-[#f8faf6] px-4 py-6 text-center text-sm text-slate-500">
+                  No video-call chat records are available yet.
+                </p>
+              ) : (
+                <div className="mt-5 max-h-[290px] space-y-3 overflow-y-auto">
+                  {videoCallRecords.map(record => (
+                    <button
+                      type="button"
+                      key={record.roomId}
+                      onClick={() => {
+                        setTranscriptRoomId(record.roomId);
+                        setTranscriptLoading(true);
+                        setTranscriptError("");
+                        setCallTranscript([]);
+                      }}
+                      className="w-full rounded-2xl border border-[#dde4d6] p-4 text-left transition hover:border-[#aabd78]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-sm font-bold text-[#29483e]">Video chat · {record.locationSlug}</p>
+                        <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${record.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                          {record.status === "active" ? "Active" : "Ended"}
+                        </span>
+                      </div>
+                      <time className="mt-2 block text-xs text-slate-500">{new Date(record.createdAt).toLocaleString()}</time>
+                      {record.lastMessage && <p className="mt-3 line-clamp-2 text-sm text-slate-600">{record.lastMessage}</p>}
+                    </button>
+                  ))}
                 </div>
-                <div className="flex gap-3">
-                  <FaShieldAlt className="mt-0.5 shrink-0 text-sm text-[#7d9a51]" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#29483e]">Recording always needs consent</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">Everyone must agree. Recordings download locally and aren’t uploaded.</p>
-                  </div>
-                </div>
-                <div className="flex gap-3">
-                  <FaRegClock className="mt-0.5 shrink-0 text-sm text-[#7d9a51]" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#29483e]">Keep the conversation close</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">In-call chat transcripts are available in the agent inbox for 90 days.</p>
-                  </div>
-                </div>
-              </div>
+              )}
             </article>
           </section>
 
-          <section className="mt-6 rounded-[1.6rem] border border-[#e3e8de] bg-[#eef2e8] p-5 sm:p-7">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.19em] text-[#829176]">A simple rhythm</p>
-                <h2 className="mt-1 text-lg font-semibold text-[#183d36]">From first hello to next steps</h2>
-              </div>
-              <p className="text-xs text-slate-500">A calm flow for you and every traveller.</p>
-            </div>
-            <div className="mt-5 grid gap-3 md:grid-cols-3">
-              {[
-                { number: "01", title: "Welcome the caller", text: "Accept an incoming request when you’re ready." },
-                { number: "02", title: "Plan together", text: "Talk, share context, and invite the right people." },
-                { number: "03", title: "Leave a clear trail", text: "Review the saved chat transcript after the call." },
-              ].map(step => (
-                <div key={step.number} className="flex gap-4 rounded-2xl border border-[#dfe6d7] bg-white/70 p-4">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#103b35] text-[10px] font-bold tracking-wide text-[#c9e36a]">
-                    {step.number}
-                  </span>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#29483e]">{step.title}</h3>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">{step.text}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <footer className="flex flex-col gap-2 py-7 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-            <span>Urban Cruise · Agent support desk</span>
-            <span className="flex items-center gap-2"><FaShieldAlt /> Private workspace for your team</span>
-          </footer>
         </div>
       </div>
 
@@ -643,6 +778,55 @@ export default function AgentInbox() {
             role="agent"
             onEnd={endVideoCall}
           />
+        </div>
+      )}
+
+      {selectedConversation && (
+        <div role="dialog" aria-modal="true" aria-labelledby="conversation-title" className="fixed inset-0 z-[105] flex items-center justify-center bg-slate-950/60 p-4">
+          <section className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-slate-950 shadow-2xl">
+            <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 id="conversation-title" className="font-bold">24×7 chat #{selectedConversation.id}</h2>
+                <p className="mt-1 text-xs text-slate-500">{selectedConversation.location_slug} · {selectedConversation.agent_chat_status}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedConversation(null)} aria-label="Close conversation" className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                <FaTimes />
+              </button>
+            </header>
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              {conversationLoading && <p className="text-sm text-slate-500">Loading messages...</p>}
+              {conversationError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{conversationError}</p>}
+              {!conversationLoading && !conversationError && conversationMessages.length === 0 && (
+                <p className="text-sm text-slate-500">No messages found in this conversation.</p>
+              )}
+              {conversationMessages.map(message => (
+                <article key={message.id} className={`max-w-[85%] rounded-xl p-3 ${message.author === "agent" ? "ml-auto bg-[#103b35] text-white" : "bg-slate-100 text-slate-700"}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold">{message.author === "agent" ? "You" : message.author === "assistant" ? "Assistant" : "Customer"}</span>
+                    <time className="text-[10px] opacity-60">{new Date(message.createdAt).toLocaleString()}</time>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm">{message.text}</p>
+                </article>
+              ))}
+            </div>
+            <form onSubmit={sendConversationReply} className="border-t border-slate-200 p-4">
+              <div className="flex gap-2">
+                <input
+                  value={replyText}
+                  onChange={event => setReplyText(event.target.value)}
+                  maxLength={1000}
+                  placeholder="Type a reply..."
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#739447]"
+                />
+                <button type="submit" disabled={conversationActionLoading || !replyText.trim()} className="rounded-xl bg-[#103b35] px-4 text-sm font-bold text-white disabled:opacity-50">
+                  Send
+                </button>
+              </div>
+              <button type="button" onClick={() => void closeConversation()} disabled={conversationActionLoading} className="mt-3 text-xs font-semibold text-slate-500 hover:text-slate-800">
+                Close conversation
+              </button>
+            </form>
+          </section>
         </div>
       )}
 

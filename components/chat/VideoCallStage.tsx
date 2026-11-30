@@ -368,12 +368,13 @@ export default function VideoCallStage({
   const [inviteLoading, setInviteLoading] = useState(false);
   const [recordingError, setRecordingError] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isRecordingRequested, setIsRecordingRequested] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRefs = useRef(new Map<string, HTMLVideoElement>());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recorderChunksRef = useRef<Blob[]>([]);
+  const [recordingDownload, setRecordingDownload] = useState<{ url: string; filename: string } | null>(null);
+  const recordingDownloadUrlRef = useRef<string | null>(null);
 
   useEffect(() => () => {
     const recorder = recorderRef.current;
@@ -399,15 +400,31 @@ export default function VideoCallStage({
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
 
-  const downloadRecording = useCallback((chunks: Blob[]) => {
-    if (!chunks.length) return;
-    const blob = new Blob(chunks, { type: "video/webm" });
+  const downloadRecording = useCallback((chunks: Blob[], mimeType: string) => {
+    if (!chunks.length) {
+      setRecordingError("The recording finished without any video data.");
+      return;
+    }
+    const blob = new Blob(chunks, { type: mimeType || "video/webm" });
     const url = URL.createObjectURL(blob);
+    const filename = `urban-cruise-call-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+    if (recordingDownloadUrlRef.current) URL.revokeObjectURL(recordingDownloadUrlRef.current);
+    recordingDownloadUrlRef.current = url;
+    setRecordingDownload({ url, filename });
+    setRecordingError("");
     const link = document.createElement("a");
     link.href = url;
-    link.download = `urban-cruise-call-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+    link.download = filename;
+    document.body.appendChild(link);
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    link.remove();
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+      if (recordingDownloadUrlRef.current === url) {
+        recordingDownloadUrlRef.current = null;
+        setRecordingDownload(null);
+      }
+    }, 10 * 60_000);
   }, []);
 
   const stopLocalRecorder = useCallback(() => {
@@ -477,7 +494,7 @@ export default function VideoCallStage({
         audioContext?.close();
         videoStream.getTracks().forEach(track => track.stop());
         audioDestination.stream.getTracks().forEach(track => track.stop());
-        if (isRecordingRequested) downloadRecording(recorderChunksRef.current);
+        downloadRecording(recorderChunksRef.current, recorder.mimeType);
         recorderChunksRef.current = [];
         recorderRef.current = null;
       };
@@ -492,7 +509,7 @@ export default function VideoCallStage({
       stopRecording();
       setRecordingError("Your browser could not start recording. No recording was saved.");
     }
-  }, [downloadRecording, isRecordingRequested, room.localStream, room.remoteMedia, stopRecording]);
+  }, [downloadRecording, room.localStream, room.remoteMedia, stopRecording]);
 
   useEffect(() => {
     let frame = 0;
@@ -547,7 +564,6 @@ export default function VideoCallStage({
   };
 
   const requestCallRecording = () => {
-    setIsRecordingRequested(true);
     room.requestRecording();
   };
 
@@ -624,6 +640,14 @@ export default function VideoCallStage({
           {(room.callError || recordingError || room.recordingDenied) && (
             <div role="status" className="mx-3 mb-2 rounded-lg bg-red-950/90 px-3 py-2 text-xs text-red-100">
               {room.callError || recordingError || room.recordingDeniedReason}
+            </div>
+          )}
+          {recordingDownload && (
+            <div role="status" className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-950/90 px-3 py-2 text-xs text-emerald-100">
+              <span>Recording complete. If it did not download automatically:</span>
+              <a href={recordingDownload.url} download={recordingDownload.filename} className="font-bold underline underline-offset-2">
+                Download recording
+              </a>
             </div>
           )}
           {room.recordingActive && (
