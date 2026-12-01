@@ -152,7 +152,8 @@ export async function queueConversationForAgent(sessionId: number) {
     `UPDATE chatbot_sessions
      SET assigned_agent_id = IF(agent_chat_status IN ('none', 'closed'), NULL, assigned_agent_id),
          assigned_cms_user_id = IF(agent_chat_status IN ('none', 'closed'), NULL, assigned_cms_user_id),
-         agent_chat_status = IF(agent_chat_status IN ('none', 'closed'), 'waiting', agent_chat_status)
+         agent_chat_status = IF(agent_chat_status IN ('none', 'closed'), 'waiting', agent_chat_status),
+         conversation_type = 'agent_chat'
      WHERE id = ? AND status = 'active'`,
     [sessionId],
   );

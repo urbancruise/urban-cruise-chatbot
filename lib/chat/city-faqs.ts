@@ -1,7 +1,7 @@
 export interface LocationScopedFaq {
   category_id: number;
   language_code: string;
-  location_slug: string;
+  location_slugs: string[];
   question: string;
 }
 
@@ -10,18 +10,18 @@ export function selectLocationFaqs<T extends LocationScopedFaq>(
   locationSlug: string,
 ): T[] {
   if (locationSlug === "global") {
-    return faqs.filter((faq) => faq.location_slug === "global");
+    return faqs.filter((faq) => faq.location_slugs.includes("global"));
   }
 
   const cityQuestions = new Set(
     faqs
-      .filter((faq) => faq.location_slug === locationSlug)
+      .filter((faq) => faq.location_slugs.includes(locationSlug))
       .map(faqKey),
   );
 
   return faqs.filter((faq) => (
-    faq.location_slug === locationSlug ||
-    (faq.location_slug === "global" && !cityQuestions.has(faqKey(faq)))
+    faq.location_slugs.includes(locationSlug) ||
+    (faq.location_slugs.includes("global") && !cityQuestions.has(faqKey(faq)))
   ));
 }
 
