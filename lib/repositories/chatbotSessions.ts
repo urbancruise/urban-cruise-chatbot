@@ -17,7 +17,7 @@ export async function createSession(
   locationSlug: string,
 ) {
   const [result] = await db.execute<ResultSetHeader>(
-    "INSERT INTO chatbot_sessions (session_token_hash, language_code, service_mode, location_slug) VALUES (?, ?, ?, ?)",
+    "INSERT INTO chatbot_sessions (session_token_hash, language_code, service_mode, location_slug, conversation_type) VALUES (?, ?, ?, ?, 'faq')",
     [tokenHash, languageCode, mode, locationSlug],
   );
   return result.insertId;
