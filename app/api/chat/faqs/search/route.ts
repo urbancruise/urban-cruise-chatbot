@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   try {
     const values: Record<string, string> = {};
     for (const key of params.keys()) {
-      if (key !== "q" && key !== "languageCode") {
+      if (key !== "q" && key !== "languageCode" && key !== "locationSlug") {
         return Response.json({ error: { code: "VALIDATION_ERROR" } }, { status: 400 });
       }
       const allValues = params.getAll(key);
@@ -23,6 +23,7 @@ export async function GET(request: Request) {
     const faqs = await searchPublishedFaqs(
       sanitizePlainText(parsed.data.q, 120),
       parsed.data.languageCode,
+      parsed.data.locationSlug,
     );
 
     return Response.json({

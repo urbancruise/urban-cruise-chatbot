@@ -19,10 +19,12 @@ interface Agent {
   id: string;
   username: string;
   displayName: string;
+  locationSlug: string | null;
 }
 
 interface IncomingVideoCall {
   sessionId: number;
+  locationSlug: string;
   name: string;
   email: string;
   phone: string;
@@ -92,6 +94,8 @@ export default function AgentInbox() {
   const [replyText, setReplyText] = useState("");
   const [conversationActionLoading, setConversationActionLoading] = useState(false);
   const [videoCallRecords, setVideoCallRecords] = useState<VideoCallRecord[]>([]);
+  const [locationCounts, setLocationCounts] = useState<Array<{ location_slug: string; conversation_count: number }>>([]);
+  const [selectedLocation, setSelectedLocation] = useState("all");
   const [videoCallRecordsLoading, setVideoCallRecordsLoading] = useState(true);
   const [videoCallRecordsError, setVideoCallRecordsError] = useState("");
 
@@ -103,7 +107,11 @@ export default function AgentInbox() {
         if (!response.ok) throw new Error("Could not load agent session.");
         return response.json() as Promise<{ agent: Agent }>;
       })
-      .then(data => { if (active && data) setAgent(data.agent); })
+      .then(data => {
+        if (!active || !data) return;
+        setAgent(data.agent);
+        setSelectedLocation(data.agent.locationSlug ?? "all");
+      })
       .catch(error => {
         if (active) setAuthError(error instanceof Error ? error.message : "Could not load agent session.");
       })
@@ -128,6 +136,7 @@ export default function AgentInbox() {
           : "Could not sign in. Please try again.");
       }
       setAgent(data.agent);
+      setSelectedLocation(data.agent.locationSlug ?? "all");
       setPassword("");
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Could not sign in.");
@@ -206,11 +215,12 @@ export default function AgentInbox() {
     const refreshInbox = async () => {
       try {
         const [conversationResponse, videoResponse] = await Promise.all([
-          fetch("/api/agent/conversations?location=all", { cache: "no-store" }),
-          fetch("/api/agent/video-calls", { cache: "no-store" }),
+          fetch(`/api/agent/conversations?location=${encodeURIComponent(selectedLocation)}`, { cache: "no-store" }),
+          fetch(`/api/agent/video-calls?location=${encodeURIComponent(selectedLocation)}`, { cache: "no-store" }),
         ]);
         const conversationData = await conversationResponse.json() as {
           conversations?: AgentConversation[];
+          locationCounts?: Array<{ location_slug: string; conversation_count: number }>;
           error?: { message?: string };
         };
         const videoData = await videoResponse.json() as {
@@ -222,6 +232,7 @@ export default function AgentInbox() {
           throw new Error(conversationData.error?.message || "Could not load 24×7 chats.");
         }
         setConversations(conversationData.conversations);
+        setLocationCounts(conversationData.locationCounts ?? []);
         setConversationsError("");
         if (videoResponse.ok && videoData.calls) {
           setVideoCallRecords(videoData.calls);
@@ -246,7 +257,7 @@ export default function AgentInbox() {
       active = false;
       window.clearInterval(interval);
     };
-  }, [agent]);
+  }, [agent, selectedLocation]);
 
   useEffect(() => {
     if (!transcriptRoomId) return;
@@ -578,6 +589,13 @@ export default function AgentInbox() {
               </h1>
               <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
                 Make the next traveller’s plan feel a little easier.
+              </p>
+              <p className="mt-2 text-sm font-medium text-[#526b48]">
+                {agent.locationSlug
+                  ? `Assigned city: ${agent.locationSlug.replace(/-/g, " ")} · ${
+                    locationCounts.find((item) => item.location_slug === agent.locationSlug)?.conversation_count ?? 0
+                  } open chats`
+                  : "No city assigned. Ask an administrator to assign your city before handling chats or calls."}
               </p>
             </div>
           </section>

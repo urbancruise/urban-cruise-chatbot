@@ -96,11 +96,15 @@ export async function POST(request: Request) {
     };
 
     if (input.faqId) {
-      const faq = await findPublishedFaqById(input.faqId);
+      const faq = await findPublishedFaqById(input.faqId, session.location_slug);
       if (!faq?.answer || faq.language_code !== input.languageCode) {
         return Response.json({ error: { code: "FAQ_NOT_FOUND" } }, { status: 404 });
       }
-      const related = await listRelatedPublishedFaqs(faq.id, input.languageCode);
+      const related = await listRelatedPublishedFaqs(
+        faq.id,
+        input.languageCode,
+        session.location_slug,
+      );
       response = {
         type: "faq",
         text: sanitizePlainText(faq.answer),
@@ -128,8 +132,8 @@ export async function POST(request: Request) {
     } else {
       const [categories, faqs, keywords] = await Promise.all([
         listPublishedCategories(),
-        listPublishedFaqs(input.languageCode),
-        listPublishedFaqKeywords(input.languageCode),
+        listPublishedFaqs(input.languageCode, session.location_slug),
+        listPublishedFaqKeywords(input.languageCode, session.location_slug),
       ]);
       const categoryOptions = categories.map((category) => ({
         id: Number(category.id),
@@ -144,6 +148,7 @@ export async function POST(request: Request) {
               category.id,
               input.languageCode === "hi" ? category.display_name_hi : category.display_name_en,
               input.languageCode,
+              session.location_slug,
             )
           : {
               type: "fallback",
@@ -174,7 +179,11 @@ export async function POST(request: Request) {
         );
 
         if (match.type === "faq") {
-          const related = await listRelatedPublishedFaqs(match.faq.id, input.languageCode);
+          const related = await listRelatedPublishedFaqs(
+            match.faq.id,
+            input.languageCode,
+            session.location_slug,
+          );
           response = {
             type: "faq",
             text: sanitizePlainText(match.faq.answer),
@@ -190,7 +199,12 @@ export async function POST(request: Request) {
             ],
           };
         } else if (match.type === "category") {
-          response = await categoryResponse(match.category.id, match.category.label, input.languageCode);
+          response = await categoryResponse(
+            match.category.id,
+            match.category.label,
+            input.languageCode,
+            session.location_slug,
+          );
         } else {
           response = {
             type: "fallback",
@@ -223,8 +237,13 @@ export async function POST(request: Request) {
   }
 }
 
-async function categoryResponse(categoryId: number, label: string, languageCode: string) {
-  const faqs = await listPublishedFaqsByCategory(categoryId, languageCode);
+async function categoryResponse(
+  categoryId: number,
+  label: string,
+  languageCode: string,
+  locationSlug: string,
+) {
+  const faqs = await listPublishedFaqsByCategory(categoryId, languageCode, locationSlug);
   if (faqs.length === 0) {
     return {
       type: "category" as const,

@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { hasValidPublishSecret } from "./realtime-auth.mjs";
-import { canStartRecordingWithoutPrompt } from "./realtime-recording-consent.mjs";
+import { canStartRecordingWithoutPrompt, canStopRecording } from "./realtime-recording-consent.mjs";
 
 const port = Number(process.env.CHATBOT_REALTIME_PORT || 5002);
 const secret = process.env.CHATBOT_REALTIME_SECRET;
@@ -39,10 +39,18 @@ const httpServer = createServer((req, res) => {
         }
 
         const parsed = JSON.parse(body);
-        if (parsed.kind === "video_request" && (parsed.payload?.roomId || parsed.payload?.scheduledAt)) {
-          io.to("agents:queue").emit("video:incoming", parsed.payload);
-        } else if (parsed.kind === "video_request_rescheduled" && parsed.payload?.scheduledAt) {
-          io.to("agents:queue").emit("video:rescheduled", parsed.payload);
+        if (
+          parsed.kind === "video_request" &&
+          (parsed.payload?.roomId || parsed.payload?.scheduledAt) &&
+          isLocationSlug(parsed.payload?.locationSlug)
+        ) {
+          io.to(`agents:queue:${parsed.payload.locationSlug}`).emit("video:incoming", parsed.payload);
+        } else if (
+          parsed.kind === "video_request_rescheduled" &&
+          parsed.payload?.scheduledAt &&
+          isLocationSlug(parsed.payload?.locationSlug)
+        ) {
+          io.to(`agents:queue:${parsed.payload.locationSlug}`).emit("video:rescheduled", parsed.payload);
         } else if (parsed.kind === "call_chat" && parsed.payload?.roomId && parsed.payload?.message) {
           io.to(`call:${parsed.payload.roomId}`).emit("call:chat", parsed.payload.message);
         } else if (parsed.kind === "call_ended" && parsed.roomId) {
@@ -89,7 +97,7 @@ io.on("connection", (socket) => {
   }
   const claims = socket.data.callClaims;
   if (claims.roomId === "agent-queue" && claims.role === "agent") {
-    socket.join("agents:queue");
+    socket.join(`agents:queue:${claims.locationSlug}`);
     return;
   }
   if (claims.role === "customer") socket.join(`customer:${claims.sessionId}`);
@@ -176,7 +184,7 @@ io.on("connection", (socket) => {
 
   socket.on("call:recording-stop", () => {
     const recording = recordings.get(claims.roomId);
-    if (!recording) return;
+    if (!recording || !canStopRecording(recording.requesterId, claims.participantId, claims.role)) return;
     recordings.delete(claims.roomId);
     io.to(`call:${claims.roomId}`).emit(recording.active ? "call:recording-stopped" : "call:recording-denied");
   });
@@ -244,14 +252,20 @@ function verifyTicket(ticket) {
       typeof claims.participantId !== "string" ||
       !["customer", "agent", "guest"].includes(claims.role) ||
       typeof claims.displayName !== "string" ||
+      (claims.locationSlug !== undefined &&
+        (typeof claims.locationSlug !== "string" || !isLocationSlug(claims.locationSlug))) ||
       typeof claims.expiresAt !== "number" ||
       claims.expiresAt <= Math.floor(Date.now() / 1000)
     ) return null;
-    if (claims.roomId === "agent-queue" && claims.role !== "agent") return null;
+    if (claims.roomId === "agent-queue" && (claims.role !== "agent" || !isLocationSlug(claims.locationSlug))) return null;
     return claims;
   } catch {
     return null;
   }
+}
+
+function isLocationSlug(value) {
+  return typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 }
 
 httpServer.listen(port, () => {
