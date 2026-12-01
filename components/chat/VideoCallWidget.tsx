@@ -89,7 +89,6 @@ export default function VideoCallWidget({
   const [callRoomId, setCallRoomId] = useState("");
   const [callTicket, setCallTicket] = useState("");
   const [callParticipantId, setCallParticipantId] = useState("");
-  const [allowAgentRecording, setAllowAgentRecording] = useState(false);
 
   const getCurrentSessionToken = async (): Promise<string> => {
     if (sessionToken) return sessionToken;
@@ -124,7 +123,6 @@ export default function VideoCallWidget({
           name: formData.name,
           email: formData.email,
           phone: `+91${formData.phone}`,
-          allowAgentRecording,
         })
       });
       const data = await requestResponse.json() as {
@@ -394,21 +392,9 @@ export default function VideoCallWidget({
                   <span>Scheduled for <strong>{new Date(scheduledAt).toLocaleString()}</strong></span>
                 </div>
               )}
-              <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left">
-                <input
-                  type="checkbox"
-                  checked={allowAgentRecording}
-                  onChange={event => setAllowAgentRecording(event.target.checked)}
-                  aria-describedby="agent-recording-consent-help"
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-800"
-                />
-                <span>
-                  <span className="block text-xs font-semibold text-slate-800">I&apos;m okay with the agent recording this call</span>
-                  <span id="agent-recording-consent-help" className="mt-1 block text-[11px] leading-4 text-slate-500">
-                    If everyone else also opts in before joining, an agent can start recording without another prompt. A recording indicator stays visible, and the file is saved on the recorder&apos;s device. You can join without opting in.
-                  </span>
-                </span>
-              </label>
+              <p className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-xs leading-5 text-emerald-950">
+                An agent may start recording during the call. The recording indicator stays visible, and the recording is saved on the recorder&apos;s device.
+              </p>
               {callError && <p role="alert" className="mb-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{callError}</p>}
               <div className={`grid gap-3 ${scheduledAt ? "" : "sm:grid-cols-2"}`}>
                 <button onClick={startVideoCall} disabled={startingCall} className="group flex min-h-48 flex-col items-start rounded-2xl border border-emerald-900/15 bg-[#103B35] p-5 text-left text-white shadow-lg shadow-emerald-950/10 transition hover:-translate-y-0.5 hover:bg-[#0B302B] disabled:cursor-wait disabled:opacity-70">

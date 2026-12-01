@@ -17,7 +17,6 @@ describe("realtime call tickets", () => {
       sessionId: 42,
       role: "guest",
       displayName: "Guest",
-      recordingConsent: true,
     });
 
     expect(verifyRealtimeTicket(ticket)).toMatchObject({
@@ -25,7 +24,6 @@ describe("realtime call tickets", () => {
       sessionId: 42,
       role: "guest",
       displayName: "Guest",
-      recordingConsent: true,
       participantId: getRealtimeTicketParticipantId(ticket),
     });
   });

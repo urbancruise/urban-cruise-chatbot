@@ -1,6 +1,6 @@
 import type { ResultSetHeader } from "mysql2/promise";
 import { randomUUID } from "node:crypto";
-import { db, type DbRow } from "@/lib/db";
+import { db, withTransaction, type DbRow } from "@/lib/db";
 
 export interface VideoCallRoom extends DbRow {
   room_id: string;
@@ -90,14 +90,29 @@ export async function createVideoCallInvite(
   roomId: string,
   tokenHash: string,
 ) {
-  const [result] = await db.execute<ResultSetHeader>(
-    `INSERT INTO chatbot_video_call_invites (token_hash, room_id, expires_at)
-     SELECT ?, room_id, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 MINUTE)
-     FROM chatbot_video_call_rooms
-     WHERE room_id = ? AND status = 'active' AND expires_at > UTC_TIMESTAMP()`,
-    [tokenHash, roomId],
-  );
-  return result.affectedRows === 1;
+  return withTransaction(async connection => {
+    const [rooms] = await connection.execute<VideoCallRoom[]>(
+      `SELECT room_id, session_id
+       FROM chatbot_video_call_rooms
+       WHERE room_id = ? AND status = 'active' AND expires_at > UTC_TIMESTAMP()
+       LIMIT 1 FOR UPDATE`,
+      [roomId],
+    );
+    if (!rooms[0]) return false;
+
+    await connection.execute(
+      `UPDATE chatbot_video_call_rooms
+       SET expires_at = GREATEST(expires_at, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY))
+       WHERE room_id = ?`,
+      [roomId],
+    );
+    const [result] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO chatbot_video_call_invites (token_hash, room_id, expires_at)
+       VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY))`,
+      [tokenHash, roomId],
+    );
+    return result.affectedRows === 1;
+  });
 }
 
 export async function consumeVideoCallInvite(tokenHash: string) {

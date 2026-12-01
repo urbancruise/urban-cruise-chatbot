@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { hasValidPublishSecret } from "./realtime-auth.mjs";
-import { canStartRecordingWithoutPrompt, canStopRecording } from "./realtime-recording-consent.mjs";
+import { canStartRecordingWithoutConsent, canStopRecording } from "./realtime-recording-consent.mjs";
 
 const port = Number(process.env.CHATBOT_REALTIME_PORT || 5002);
 const secret = process.env.CHATBOT_REALTIME_SECRET;
@@ -134,16 +134,7 @@ io.on("connection", (socket) => {
     if (typeof data?.requestId !== "string" || data.requestId.length > 80) return;
     const participantIds = new Set(peers.map(peer => peer.data.callClaims.participantId));
     if (!participantIds.has(claims.participantId)) return;
-    if (claims.role === "agent") {
-      const participants = peers.map(peer => toRecordingParticipant(peer.data.callClaims));
-      const requester = participants.find(participant => participant.participantId === claims.participantId);
-      if (!requester || !canStartRecordingWithoutPrompt(requester, participants)) {
-        socket.emit("call:recording-blocked", {
-          reason: "Everyone else must opt in before the call to allow agent recording.",
-        });
-        return;
-      }
-
+    if (canStartRecordingWithoutConsent(claims.role)) {
       recordings.set(claims.roomId, {
         requestId: data.requestId,
         requesterId: claims.participantId,
@@ -226,13 +217,6 @@ function toParticipant(claims) {
     participantId: claims.participantId,
     role: claims.role,
     displayName: claims.displayName,
-  };
-}
-
-function toRecordingParticipant(claims) {
-  return {
-    ...toParticipant(claims),
-    recordingConsent: claims.recordingConsent === true,
   };
 }
 
