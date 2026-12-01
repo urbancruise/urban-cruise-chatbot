@@ -6,3 +6,7 @@ export function canStartRecordingWithoutPrompt(requester, participants) {
       participant.participantId === requester.participantId || participant.recordingConsent === true,
     );
 }
+
+export function canStopRecording(requesterId, participantId, participantRole) {
+  return participantRole === "agent" || requesterId === participantId;
+}

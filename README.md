@@ -37,7 +37,7 @@ The support widget routes chats to CMS agents from 09:00–21:00 India time and 
 
 4. Create CMS agent accounts in CMS Users and assign them the existing `Agent` role. Migration `006_cms_chatbot_operations.sql` grants that role the `chatbot.manage` permission and links agent ownership to CMS user IDs. The CMS Agent roster is at `/admin/chatbot`; agent account creation and deactivation stay in CMS Users.
 
-   The standalone chatbot inbox remains available for legacy agent accounts. To create one (password input is hidden):
+   The standalone chatbot inbox remains available for legacy agent accounts. Assign each account an active city in the CMS **Chatbot → Agents** panel before it can receive chats or calls; unassigned accounts cannot access queues. To create an account (password input is hidden):
 
    ```sh
    npm run db:agent:create
@@ -68,14 +68,14 @@ In production, set `APP_BASE_URL` to the public HTTPS website URL. After a succe
 
 Live video calls support up to five participants over browser peer-to-peer connections. Participant invite links are single-use and expire after 30 minutes. Call recordings are opt-in: recording starts only after every participant consents, is composed in the requesting browser, and is downloaded locally; recordings are not uploaded to Urban Cruise. In-call chat messages are saved to the agent conversation and retained for 90 days.
 
-The migration runner applies numbered files under `db/migrations` in order and stores each file name and SHA-256 checksum in `schema_migrations`. Do not edit an already-applied migration; add a new numbered migration instead. The seed command is safe to rerun.
+The migration runner applies numbered files under `db/migrations` in order and stores each file name and SHA-256 checksum in `schema_migrations`. Migration `010_city_scoped_agents_and_faqs.sql` adds city assignments for standalone agents; city-scoped FAQs were added by an earlier migration. Do not edit an already-applied migration; add a new numbered migration instead. The seed command is safe to rerun.
 
 ## Configuration and approval
 
 - `chatbot_business_hours` is seeded for every day, 09:00–21:00 India time. `chatbot_holidays` starts empty. A dated holiday can force day, night, or closed/night mode; `chatbot_settings.service_mode_override` can force day/night or return to `auto`.
 - The server resolves mode with `Asia/Kolkata`; the browser clock is never used for mode.
 - During day mode, every chat message enters the shared inbox. CMS agents handle conversations in the CMS **Chatbot** panel; the legacy `/agent` inbox remains for standalone chatbot agent accounts. Website city pages attach their city slug to new sessions; the global homepage uses the `global` fallback. Agents can filter open conversations by location, and the first agent to reply owns that conversation until it is closed. Waiting conversations are listed oldest first. Legacy standalone agent sessions expire after eight hours.
-- During night mode, user messages are matched against published FAQs. The starter FAQ rows are drafts without answers and must be completed and approved before they can answer customers.
+- During night mode, user messages are matched against published FAQs for the session city. City-specific answers override a matching global FAQ; global FAQs are used as fallback. The starter FAQ rows are drafts without answers and must be completed and approved before they can answer customers.
 - Starter FAQ questions and keywords from Appendix A are seeded in English and Hindi. No FAQ answers are supplied by the source document, so entries are intentionally `draft`, have a `NULL` answer, and are not returned to customers until each language's answer is approved and published.
 - The enquiry notice is explicitly provisional (`provisional-v1`). Replace it with Urban Cruise-approved privacy wording and version before production.
 - The lead form reveals a return-date field when the visitor selects “Include a return journey.”
@@ -125,14 +125,14 @@ The service health check is `GET /health`. In production, set `CHATBOT_REALTIME_
 | `POST /api/chat/sessions` | Create a session with optional `locationSlug` (defaults to `global`) and return a one-time raw token; only its SHA-256 hash is stored |
 | `GET /api/chat/config` | Resolve server-side mode, weekly hours, language and widget configuration |
 | `GET /api/chat/faqs/categories` | List published FAQ categories |
-| `GET /api/chat/faqs/search?q=...&languageCode=en` | Search published, answered FAQs |
-| `GET /api/chat/faqs/:id` | Read a published, answered FAQ and related questions |
+| `GET /api/chat/faqs/search?q=...&languageCode=en&locationSlug=<slug>` | Search published, answered FAQs for a city with global fallback |
+| `GET /api/chat/faqs/:id?locationSlug=<slug>` | Read a published, answered FAQ and related questions for a city |
 | `POST /api/chat/messages` | Queue messages to the agent inbox by day; answer from approved FAQs at night |
 | `GET /api/chat/messages` | Restore the authenticated session's messages from the last 90 days |
 | `/agent` | Sign in to the daytime agent inbox |
 | `/admin/chatbot` (CMS) | Manage FAQs, categories, conversations, CMS agents, and schedule settings |
 | `/api/agent/auth` | Sign in/out and validate an agent session |
-| `/api/agent/conversations?location=all\|<slug>` | List waiting and assigned conversations, with per-location counts, for the authenticated agent |
+| `/api/agent/conversations?location=all\|<slug>` | List only the authenticated agent's assigned-city conversations |
 | `/api/agent/conversations/:id` | Read, reply to, or close an assigned conversation |
 | `POST /api/chat/leads` | Validate and store a consented enquiry with an idempotency key |
 

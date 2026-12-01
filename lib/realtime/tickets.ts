@@ -8,6 +8,7 @@ export interface RealtimeTicketClaims {
   participantId: string;
   role: RealtimeParticipantRole;
   displayName: string;
+  locationSlug?: string;
   recordingConsent?: boolean;
   expiresAt: number;
 }
@@ -55,10 +56,14 @@ export function verifyRealtimeTicket(ticket: string): RealtimeTicketClaims | nul
       typeof claims.participantId !== "string" ||
       !["customer", "agent", "guest"].includes(claims.role) ||
       typeof claims.displayName !== "string" ||
+      (claims.locationSlug !== undefined &&
+        (typeof claims.locationSlug !== "string" ||
+          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(claims.locationSlug))) ||
       (claims.recordingConsent !== undefined && typeof claims.recordingConsent !== "boolean") ||
       typeof claims.expiresAt !== "number" ||
       claims.expiresAt <= Math.floor(Date.now() / 1000)
     ) return null;
+    if (claims.roomId === "agent-queue" && !claims.locationSlug) return null;
     return claims;
   } catch {
     return null;

@@ -1,12 +1,12 @@
 import { connection } from "next/server";
 import { apiError, ApiError } from "@/lib/api/http";
-import { faqIdSchema } from "@/lib/chat/schemas";
+import { faqIdSchema, locationSlugSchema } from "@/lib/chat/schemas";
 import { sanitizePlainText } from "@/lib/chat/sanitize";
 import { findPublishedFaqById } from "@/lib/repositories/chatbotFaqs";
 import { listRelatedPublishedFaqs } from "@/lib/repositories/faqRelated";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   await connection();
@@ -14,9 +14,19 @@ export async function GET(
     const { id } = await context.params;
     const parsedId = faqIdSchema.safeParse(id);
     if (!parsedId.success) throw new ApiError("FAQ_NOT_FOUND", 404);
-    const faq = await findPublishedFaqById(parsedId.data);
+    const params = new URL(request.url).searchParams;
+    if ([...params.keys()].some((key) => key !== "locationSlug")) {
+      throw new ApiError("FAQ_NOT_FOUND", 404);
+    }
+    const parsedLocation = locationSlugSchema.safeParse(params.get("locationSlug") ?? "global");
+    if (!parsedLocation.success) throw new ApiError("FAQ_NOT_FOUND", 404);
+    const faq = await findPublishedFaqById(parsedId.data, parsedLocation.data);
     if (!faq?.answer) throw new ApiError("FAQ_NOT_FOUND", 404);
-    const related = await listRelatedPublishedFaqs(faq.id, faq.language_code);
+    const related = await listRelatedPublishedFaqs(
+      faq.id,
+      faq.language_code,
+      parsedLocation.data,
+    );
 
     return Response.json({
       faq: {

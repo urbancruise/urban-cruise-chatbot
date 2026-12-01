@@ -3,6 +3,7 @@ import { requireAgent, requireAgentRequestOrigin } from "@/lib/api/agent-auth";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { requireActiveVideoCallTicket } from "@/lib/api/video-call-ticket";
 import { createMessage } from "@/lib/repositories/chatbotMessages";
+import { findAgentConversation } from "@/lib/repositories/chatbotAgents";
 import { publishVideoCallEvent } from "@/lib/realtime";
 import { agentReplySchema } from "@/lib/chat/schemas";
 import { z } from "zod";
@@ -16,11 +17,19 @@ export async function POST(request: Request) {
   try {
     requireAgentRequestOrigin(request);
     enforceRateLimit(request, "agent-video-call-chat", 60);
-    await requireAgent(request);
+    const agent = await requireAgent(request);
+    if (!agent.locationSlug) throw new ApiError("AGENT_CITY_UNASSIGNED", 403);
     const parsed = bodySchema.safeParse(await readJson(request));
     if (!parsed.success) return validationError(parsed.error);
     const { claims, room } = await requireActiveVideoCallTicket(parsed.data.ticket);
     if (claims.role !== "agent") throw new ApiError("VIDEO_CALL_UNAUTHORIZED", 401);
+    const conversation = await findAgentConversation(room.session_id);
+    if (
+      conversation?.location_slug !== agent.locationSlug ||
+      conversation.assigned_agent_id !== agent.id
+    ) {
+      throw new ApiError("VIDEO_CALL_NOT_FOUND", 404);
+    }
 
     const messageId = await createMessage({
       sessionId: room.session_id,

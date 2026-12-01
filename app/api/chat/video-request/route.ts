@@ -76,6 +76,7 @@ export async function POST(request: Request) {
       name: parsed.data.name,
       email: parsed.data.email,
       phone: parsed.data.phone,
+      locationSlug: session.location_slug,
       scheduledAt: parsed.data.scheduledAt,
       roomId,
     });
@@ -132,6 +133,7 @@ export async function PATCH(request: Request) {
       name: call.name,
       email: call.email,
       phone: call.phone,
+      locationSlug: session.location_slug,
       scheduledAt: parsed.data.scheduledAt,
     }, "video_request_rescheduled");
 
@@ -147,6 +149,7 @@ async function notifyAgent(
     name: string;
     email: string;
     phone: string;
+    locationSlug: string;
     scheduledAt?: string;
     roomId?: string;
   },

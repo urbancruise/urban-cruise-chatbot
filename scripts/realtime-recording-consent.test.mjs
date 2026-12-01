@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canStartRecordingWithoutPrompt } from "./realtime-recording-consent.mjs";
+import { canStartRecordingWithoutPrompt, canStopRecording } from "./realtime-recording-consent.mjs";
 
 const agent = { participantId: "agent-1", role: "agent" };
 const optedInCustomer = { participantId: "customer-1", role: "customer", recordingConsent: true };
@@ -22,5 +22,16 @@ describe("agent recording pre-consent", () => {
 
   it("does not allow recording when the requester is not in the call", () => {
     expect(canStartRecordingWithoutPrompt(agent, [optedInCustomer])).toBe(false);
+  });
+});
+
+describe("recording stop ownership", () => {
+  it("allows the requester and agents to stop a recording", () => {
+    expect(canStopRecording("customer-1", "customer-1", "customer")).toBe(true);
+    expect(canStopRecording("customer-1", "agent-1", "agent")).toBe(true);
+  });
+
+  it("prevents other non-agent participants from stopping the recording", () => {
+    expect(canStopRecording("customer-1", "guest-1", "guest")).toBe(false);
   });
 });

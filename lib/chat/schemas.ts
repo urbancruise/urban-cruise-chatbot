@@ -1,15 +1,21 @@
 import { z } from "zod";
 
+export const locationSlugSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+
 export const sessionSchema = z
   .object({
     languageCode: z.enum(["en", "hi"]).default("en"),
-    locationSlug: z.string().min(1).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).default("global"),
+    locationSlug: locationSlugSchema.default("global"),
   })
   .strict();
 
 export const agentConversationLocationSchema = z.union([
   z.literal("all"),
-  z.string().min(1).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  locationSlugSchema,
 ]);
 
 export const sessionTokenSchema = z.string().regex(/^[a-f0-9]{64}$/i);
@@ -126,6 +132,7 @@ export const leadSchema = z
 export const faqSearchSchema = z.object({
   q: z.string().trim().min(1).max(120),
   languageCode: z.enum(["en", "hi"]).default("en"),
+  locationSlug: locationSlugSchema.default("global"),
 }).strict();
 
 export const faqIdSchema = z

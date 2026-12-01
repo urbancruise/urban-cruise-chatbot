@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     const parsedId = faqIdSchema.safeParse(id);
     if (!parsedId.success) return validationError(parsedId.error);
     const conversation = await findAgentConversation(parsedId.data);
-    if (!canAccessConversation(conversation, agent.id)) {
+    if (!canAccessConversation(conversation, agent.id, agent.locationSlug)) {
       throw new ApiError("CONVERSATION_NOT_FOUND", 404);
     }
 
@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     const parsedBody = agentReplySchema.safeParse(await readJson(request));
     if (!parsedBody.success) return validationError(parsedBody.error);
     const conversation = await findAgentConversation(parsedId.data);
-    if (!canAccessConversation(conversation, agent.id)) {
+    if (!canAccessConversation(conversation, agent.id, agent.locationSlug)) {
       throw new ApiError("CONVERSATION_NOT_FOUND", 404);
     }
     if (!(await assignConversationToAgent(parsedId.data, agent.id))) {
@@ -98,7 +98,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const parsedBody = agentConversationStatusSchema.safeParse(await readJson(request));
     if (!parsedBody.success) return validationError(parsedBody.error);
     const conversation = await findAgentConversation(parsedId.data);
-    if (!canAccessConversation(conversation, agent.id)) {
+    if (!canAccessConversation(conversation, agent.id, agent.locationSlug)) {
       throw new ApiError("CONVERSATION_NOT_FOUND", 404);
     }
     if (!(await closeAgentConversation(parsedId.data, agent.id))) {
@@ -115,9 +115,12 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 function canAccessConversation(
   conversation: Awaited<ReturnType<typeof findAgentConversation>>,
   agentId: number,
+  locationSlug: string | null,
 ) {
   return Boolean(
     conversation &&
+    locationSlug &&
+    conversation.location_slug === locationSlug &&
     (conversation.agent_chat_status === "waiting" || conversation.agent_chat_status === "active") &&
     conversation.assigned_cms_user_id === null &&
     (conversation.assigned_agent_id === null || conversation.assigned_agent_id === agentId),

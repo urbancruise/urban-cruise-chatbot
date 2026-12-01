@@ -43,4 +43,24 @@ describe("realtime call tickets", () => {
 
     expect(verifyRealtimeTicket(modified)).toBeNull();
   });
+
+  it("requires a city-scoped ticket for the agent queue", () => {
+    vi.stubEnv("CHATBOT_REALTIME_SECRET", "test-only-realtime-secret");
+    const assignedTicket = createRealtimeTicket({
+      roomId: "agent-queue",
+      sessionId: 0,
+      role: "agent",
+      displayName: "Agent",
+      locationSlug: "jaipur",
+    });
+    const unassignedTicket = createRealtimeTicket({
+      roomId: "agent-queue",
+      sessionId: 0,
+      role: "agent",
+      displayName: "Agent",
+    });
+
+    expect(verifyRealtimeTicket(assignedTicket)?.locationSlug).toBe("jaipur");
+    expect(verifyRealtimeTicket(unassignedTicket)).toBeNull();
+  });
 });

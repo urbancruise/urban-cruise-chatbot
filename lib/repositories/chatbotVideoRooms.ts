@@ -55,7 +55,8 @@ export interface AgentVideoCallRecord extends DbRow {
   last_message: string | null;
 }
 
-export async function listAgentVideoCallRecords(agentId: number) {
+export async function listAgentVideoCallRecords(agentId: number, locationSlug: string | null) {
+  if (!locationSlug) return [];
   const [rows] = await db.execute<AgentVideoCallRecord[]>(
     `SELECT r.room_id, r.session_id, s.location_slug, r.status, r.created_at, r.ended_at, r.expires_at,
        (SELECT m.body FROM chatbot_messages m
@@ -67,10 +68,11 @@ export async function listAgentVideoCallRecords(agentId: number) {
      FROM chatbot_video_call_rooms r
      JOIN chatbot_sessions s ON s.id = r.session_id
      WHERE s.assigned_agent_id = ?
+       AND s.location_slug = ?
        AND r.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY)
      ORDER BY r.created_at DESC
      LIMIT 100`,
-    [agentId],
+    [agentId, locationSlug],
   );
   return rows.map(row => ({
     roomId: row.room_id,

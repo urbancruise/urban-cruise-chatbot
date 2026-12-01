@@ -90,6 +90,8 @@ function useVideoCallRoom({ ticket, participantId }: UseVideoCallRoomOptions) {
   }, []);
 
   const stopRecording = useCallback(() => {
+    setRecordingActive(false);
+    setRecordingRequester(false);
     socketRef.current?.emit("call:recording-stop");
   }, []);
 
@@ -217,6 +219,7 @@ function useVideoCallRoom({ ticket, participantId }: UseVideoCallRoomOptions) {
           setEnded(true);
           setConnected(false);
           setRecordingActive(false);
+          setRecordingRequester(false);
           peerConnections.forEach(connection => connection.close());
           peerConnections.clear();
           localStreamValue?.getTracks().forEach(track => track.stop());
@@ -372,9 +375,11 @@ export default function VideoCallStage({
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRefs = useRef(new Map<string, HTMLVideoElement>());
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const recorderStopPromiseRef = useRef<Promise<void> | null>(null);
   const recorderChunksRef = useRef<Blob[]>([]);
   const [recordingDownload, setRecordingDownload] = useState<{ url: string; filename: string } | null>(null);
   const recordingDownloadUrlRef = useRef<string | null>(null);
+  const [callEndPendingRecording, setCallEndPendingRecording] = useState(false);
 
   useEffect(() => () => {
     const recorder = recorderRef.current;
@@ -437,6 +442,7 @@ export default function VideoCallStage({
     if (!room.localStream || recorderRef.current) return;
     let animationFrame = 0;
     let audioContext: AudioContext | null = null;
+    let resolveRecorderStopped: (() => void) | undefined;
     try {
       const canvas = document.createElement("canvas");
       canvas.width = 1280;
@@ -486,17 +492,29 @@ export default function VideoCallStage({
         ? new MediaRecorder(recordingStream, { mimeType })
         : new MediaRecorder(recordingStream);
       recorderChunksRef.current = [];
+      recorderStopPromiseRef.current = new Promise<void>(resolve => {
+        resolveRecorderStopped = () => resolve();
+      });
       recorder.ondataavailable = event => {
         if (event.data.size) recorderChunksRef.current.push(event.data);
       };
       recorder.onstop = () => {
-        cancelAnimationFrame(animationFrame);
-        audioContext?.close();
-        videoStream.getTracks().forEach(track => track.stop());
-        audioDestination.stream.getTracks().forEach(track => track.stop());
-        downloadRecording(recorderChunksRef.current, recorder.mimeType);
-        recorderChunksRef.current = [];
-        recorderRef.current = null;
+        try {
+          cancelAnimationFrame(animationFrame);
+          audioContext?.close();
+          videoStream.getTracks().forEach(track => track.stop());
+          audioDestination.stream.getTracks().forEach(track => track.stop());
+          downloadRecording(recorderChunksRef.current, recorder.mimeType);
+        } catch (error) {
+          console.error("Could not prepare the call recording for download.", error);
+          setRecordingError("The recording could not be prepared for download.");
+        } finally {
+          recorderChunksRef.current = [];
+          recorderRef.current = null;
+          recorderStopPromiseRef.current = null;
+          resolveRecorderStopped?.();
+          resolveRecorderStopped = undefined;
+        }
       };
       recorderRef.current = recorder;
       recorder.start(1000);
@@ -506,6 +524,9 @@ export default function VideoCallStage({
       cancelAnimationFrame(animationFrame);
       audioContext?.close();
       recorderRef.current = null;
+      recorderStopPromiseRef.current = null;
+      resolveRecorderStopped?.();
+      resolveRecorderStopped = undefined;
       stopRecording();
       setRecordingError("Your browser could not start recording. No recording was saved.");
     }
@@ -567,14 +588,15 @@ export default function VideoCallStage({
     room.requestRecording();
   };
 
+  const canStopRecording = role === "agent" || room.recordingRequester;
+
   const endCall = async () => {
     if (!room.ended) room.endRoom();
     const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") {
-      await new Promise<void>(resolve => {
-        recorder.addEventListener("stop", () => resolve(), { once: true });
-        stopLocalRecorder();
-      });
+    const recorderStopped = recorderStopPromiseRef.current;
+    if (recorder && recorderStopped) {
+      if (recorder.state !== "inactive") stopLocalRecorder();
+      await recorderStopped;
     }
     if (!room.ended) {
       try {
@@ -587,6 +609,10 @@ export default function VideoCallStage({
       } catch (error) {
         console.error("The call ended locally, but the server could not close the room.", error);
       }
+    }
+    if (recordingDownloadUrlRef.current) {
+      setCallEndPendingRecording(true);
+      return;
     }
     onEnd();
   };
@@ -644,10 +670,19 @@ export default function VideoCallStage({
           )}
           {recordingDownload && (
             <div role="status" className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-950/90 px-3 py-2 text-xs text-emerald-100">
-              <span>Recording complete. If it did not download automatically:</span>
+              <span>
+                {callEndPendingRecording
+                  ? "Recording is ready. Download it before closing this call."
+                  : "Recording complete. If it did not download automatically:"}
+              </span>
               <a href={recordingDownload.url} download={recordingDownload.filename} className="font-bold underline underline-offset-2">
                 Download recording
               </a>
+              {callEndPendingRecording && (
+                <button type="button" onClick={onEnd} className="font-bold underline underline-offset-2">
+                  Close call
+                </button>
+              )}
             </div>
           )}
           {room.recordingActive && (
@@ -671,10 +706,10 @@ export default function VideoCallStage({
             <button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"} className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-700 text-lg transition hover:bg-slate-600">
               <FaExpand />
             </button>
-            <button type="button" onClick={room.recordingActive ? room.stopRecording : requestCallRecording} disabled={room.participants.length === 0 || Boolean(room.recordingPrompt)} aria-label={room.recordingActive ? "Stop recording" : role === "agent" ? "Start call recording" : "Request call recording"} className={`flex h-11 w-11 items-center justify-center rounded-full text-lg transition disabled:cursor-not-allowed disabled:opacity-40 ${room.recordingActive ? "bg-red-700 hover:bg-red-600" : "bg-slate-700 hover:bg-slate-600"}`}>
+            <button type="button" onClick={room.recordingActive ? canStopRecording ? room.stopRecording : undefined : requestCallRecording} disabled={room.recordingActive ? !canStopRecording : room.participants.length === 0 || Boolean(room.recordingPrompt)} aria-label={room.recordingActive ? canStopRecording ? "Stop recording" : "Only the recording requester or an agent can stop it" : role === "agent" ? "Start call recording" : "Request call recording"} title={room.recordingActive && !canStopRecording ? "Only the recording requester or an agent can stop it" : undefined} className={`flex h-11 w-11 items-center justify-center rounded-full text-lg transition disabled:cursor-not-allowed disabled:opacity-40 ${room.recordingActive ? "bg-red-700 hover:bg-red-600" : "bg-slate-700 hover:bg-slate-600"}`}>
               <FaRegCircle />
             </button>
-            <button type="button" onClick={endCall} aria-label="End video call" className="flex h-11 w-11 items-center justify-center rounded-full bg-red-600 text-lg transition hover:bg-red-500">
+            <button type="button" onClick={callEndPendingRecording ? onEnd : endCall} aria-label={callEndPendingRecording ? "Close call" : "End video call"} className="flex h-11 w-11 items-center justify-center rounded-full bg-red-600 text-lg transition hover:bg-red-500">
               <FaTimes />
             </button>
           </div>
