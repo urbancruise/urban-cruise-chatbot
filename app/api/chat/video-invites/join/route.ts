@@ -30,7 +30,6 @@ export async function POST(request: Request) {
       sessionId: room.session_id,
       role: agent ? "agent" : "guest",
       displayName: agent?.displayName ?? parsed.data.displayName,
-      recordingConsent: parsed.data.recordingConsent,
     });
     return Response.json(
       {

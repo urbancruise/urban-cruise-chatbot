@@ -286,12 +286,12 @@ function useVideoCallRoom({ ticket, participantId }: UseVideoCallRoomOptions) {
           setRecordingDenied(true);
           setRecordingDeniedReason("Recording was declined. No recording was made.");
         });
-        socket.on("call:recording-blocked", ({ reason }: { reason: string }) => {
+        socket.on("call:recording-blocked", () => {
           setRecordingPrompt(null);
           setRecordingRequester(false);
           setRecordingActive(false);
           setRecordingDenied(true);
-          setRecordingDeniedReason(reason);
+          setRecordingDeniedReason("Recording could not start. Please restart the realtime service and try again.");
         });
         socket.on("call:recording-stopped", () => {
           setRecordingPrompt(null);
@@ -758,7 +758,7 @@ export default function VideoCallStage({
 
       {room.recordingRequester && !room.recordingActive && !room.recordingDenied && !room.recordingPrompt && (
         <div className="absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full bg-slate-800 px-4 py-2 text-xs text-white shadow-lg">
-          Waiting for everyone to consent to recording
+          {role === "agent" ? "Starting recording..." : "Waiting for everyone to consent to recording"}
         </div>
       )}
 
@@ -769,7 +769,7 @@ export default function VideoCallStage({
               <h2 id="invite-title" className="text-lg font-bold">Invite a participant</h2>
               <button type="button" onClick={() => setInviteUrl("")} aria-label="Close invite" className="text-slate-500"><FaTimes /></button>
             </div>
-            <p className="mt-2 text-sm text-slate-600">This one-time invite expires in 30 minutes. The call supports up to five participants.</p>
+            <p className="mt-2 text-sm text-slate-600">This one-time invite expires in 24 hours. The call supports up to five participants.</p>
             <input readOnly value={inviteUrl} aria-label="Participant invite link" className="mt-4 w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-600" />
             <button type="button" onClick={() => navigator.clipboard.writeText(inviteUrl).catch(() => setInviteError("Copy the invite link above."))} className="mt-3 w-full rounded-xl bg-emerald-800 py-2.5 text-sm font-bold text-white">Copy link</button>
           </div>

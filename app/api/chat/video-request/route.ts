@@ -57,7 +57,6 @@ export async function POST(request: Request) {
         sessionId: session.id,
         role: "customer",
         displayName: parsed.data.name,
-        recordingConsent: parsed.data.allowAgentRecording,
       });
     }
 

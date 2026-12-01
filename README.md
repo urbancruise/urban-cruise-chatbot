@@ -66,7 +66,7 @@ SMTP_FROM="Urban Cruise <your-sender@gmail.com>"
 
 In production, set `APP_BASE_URL` to the public HTTPS website URL. After a successful schedule request, the customer receives an email with a unique link to the saved video call. The link expires 24 hours after the selected time; the daily `npm run db:prune-chat-history` job removes expired links and their contact details.
 
-Live video calls support up to five participants over browser peer-to-peer connections. Participant invite links are single-use and expire after 30 minutes. Call recordings are opt-in: recording starts only after every participant consents, is composed in the requesting browser, and is downloaded locally; recordings are not uploaded to Urban Cruise. In-call chat messages are saved to the agent conversation and retained for 90 days.
+Live video calls support up to five participants over browser peer-to-peer connections. Participant invite links are single-use and expire after 24 hours. Call recordings are opt-in: recording starts only after every participant consents, is composed in the requesting browser, and is downloaded locally; recordings are not uploaded to Urban Cruise. In-call chat messages are saved to the agent conversation and retained for 90 days.
 
 The migration runner applies numbered files under `db/migrations` in order and stores each file name and SHA-256 checksum in `schema_migrations`. Migration `010_city_scoped_agents_and_faqs.sql` adds city assignments for standalone agents; city-scoped FAQs were added by an earlier migration. Do not edit an already-applied migration; add a new numbered migration instead. The seed command is safe to rerun.
 

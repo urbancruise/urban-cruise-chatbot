@@ -9,7 +9,6 @@ export interface RealtimeTicketClaims {
   role: RealtimeParticipantRole;
   displayName: string;
   locationSlug?: string;
-  recordingConsent?: boolean;
   expiresAt: number;
 }
 
@@ -59,7 +58,6 @@ export function verifyRealtimeTicket(ticket: string): RealtimeTicketClaims | nul
       (claims.locationSlug !== undefined &&
         (typeof claims.locationSlug !== "string" ||
           !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(claims.locationSlug))) ||
-      (claims.recordingConsent !== undefined && typeof claims.recordingConsent !== "boolean") ||
       typeof claims.expiresAt !== "number" ||
       claims.expiresAt <= Math.floor(Date.now() / 1000)
     ) return null;
