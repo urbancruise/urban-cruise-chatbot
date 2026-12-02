@@ -32,6 +32,14 @@ export function normalizePhrase(value: string): string {
     .trim();
 }
 
+export function resolveFaqLanguageCode(
+  text: string,
+  selectedLanguageCode: "en" | "hi",
+  faqMode: boolean,
+): "en" | "hi" {
+  return faqMode && /\p{Script=Devanagari}/u.test(text) ? "hi" : selectedLanguageCode;
+}
+
 export function matchFaq(
   question: string,
   faqs: readonly RuleFaq[],

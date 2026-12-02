@@ -126,9 +126,9 @@ The service health check is `GET /health`. In production, set `CHATBOT_REALTIME_
 | `POST /api/chat/sessions` | Create a session with optional `locationSlug` (defaults to `global`) and return a one-time raw token; only its SHA-256 hash is stored |
 | `GET /api/chat/config` | Resolve server-side mode, weekly hours, language and widget configuration |
 | `GET /api/chat/faqs/categories` | List published FAQ categories |
-| `GET /api/chat/faqs/search?q=...&languageCode=en&locationSlug=<slug>` | Search published, answered FAQs for a city with global fallback |
+| `GET /api/chat/faqs/search?q=...&languageCode=en&locationSlug=<slug>` | Search published, answered FAQs for a city with global fallback; results include each question and answer |
 | `GET /api/chat/faqs/:id?locationSlug=<slug>` | Read a published, answered FAQ and related questions for a city |
-| `POST /api/chat/messages` | Queue messages to the agent inbox by day; answer from approved FAQs at night |
+| `POST /api/chat/messages` | Save FAQ menu/category/question interactions and match typed FAQs in FAQ mode, detecting Hindi queries; queue other free-text messages to agents by day and match approved FAQs at night |
 | `GET /api/chat/messages` | Restore the authenticated session's messages from the last 90 days |
 | `/agent` | Sign in to the daytime agent inbox |
 | `/admin/chatbot` (CMS) | Manage FAQs, categories, conversations, CMS agents, and schedule settings |

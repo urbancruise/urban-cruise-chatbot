@@ -77,11 +77,13 @@ export const messageSchema = z
     text: z.string().trim().min(1).max(1000).optional(),
     faqId: z.number().int().positive().optional(),
     categoryId: z.number().int().positive().optional(),
+    faqMenu: z.boolean().optional(),
+    faqMode: z.boolean().optional(),
     languageCode: z.enum(["en", "hi"]).default("en"),
   })
   .strict()
-  .refine((value) => Boolean(value.text || value.faqId || value.categoryId), {
-    message: "A question, FAQ, or category is required.",
+  .refine((value) => Boolean(value.text || value.faqId || value.categoryId || value.faqMenu), {
+    message: "A question, FAQ, category, or FAQ menu is required.",
   });
 
 export const leadSchema = z

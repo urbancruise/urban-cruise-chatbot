@@ -2,7 +2,7 @@ import { apiError, readJson, validationError } from "@/lib/api/http";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { requireSession } from "@/lib/api/session-auth";
 import { supportStatusCopy } from "@/lib/chat/content";
-import { fallbackCopy, matchFaq } from "@/lib/chat/faq-engine";
+import { fallbackCopy, matchFaq, resolveFaqLanguageCode } from "@/lib/chat/faq-engine";
 import { chatHistorySchema, messageSchema } from "@/lib/chat/schemas";
 import { sanitizePlainText } from "@/lib/chat/sanitize";
 import { getCurrentServiceMode } from "@/lib/chat/business-hours";
@@ -43,13 +43,20 @@ export async function POST(request: Request) {
     await deleteExpiredMessages();
     const mode = await getCurrentServiceMode();
     const userText = sanitizePlainText(input.text ?? "", 1000);
+    const responseLanguageCode = resolveFaqLanguageCode(
+      userText,
+      input.languageCode,
+      input.faqMode === true,
+    );
     const inboundId = await createMessage({
       sessionId: session.id,
       messageType: "user",
-      body: userText || (input.faqId ? `FAQ ${input.faqId}` : `Category ${input.categoryId}`),
+      body: userText || (
+        input.faqMenu ? "FAQs" : input.faqId ? `FAQ ${input.faqId}` : `Category ${input.categoryId}`
+      ),
     });
 
-    if (mode === "day") {
+    if (mode === "day" && !input.faqId && !input.categoryId && !input.faqMenu && !input.faqMode) {
       const previousConversation = await findAgentConversation(session.id);
       const isFirstQueueMessage =
         !previousConversation ||
@@ -57,7 +64,7 @@ export async function POST(request: Request) {
         previousConversation.agent_chat_status === "closed";
       const conversation = await queueConversationForAgent(session.id);
       const text = isFirstQueueMessage
-        ? input.languageCode === "hi"
+        ? responseLanguageCode === "hi"
           ? "आपका संदेश एजेंट की कतार में भेज दिया गया है। हमारी टीम इसी चैट में सहायता करेगी।"
           : "Your message is in the agent queue. Our team will reply here in this chat."
         : "";
@@ -95,14 +102,32 @@ export async function POST(request: Request) {
       relatedQuestions?: Array<{ id: number; question: string }>;
     };
 
-    if (input.faqId) {
+    if (input.faqMenu) {
+      const categories = await listPublishedCategories();
+      response = {
+        type: "category",
+        text: categories.length
+          ? responseLanguageCode === "hi"
+            ? "FAQ उत्तर देखने के लिए कोई विषय चुनें।"
+            : "Choose a topic to browse FAQ answers."
+          : responseLanguageCode === "hi"
+            ? "अभी कोई FAQ विषय उपलब्ध नहीं है।"
+            : "No FAQ topics are available right now.",
+        matchType: "category",
+        quickReplies: categories.map((category) => ({
+          type: "category",
+          label: responseLanguageCode === "hi" ? category.display_name_hi : category.display_name_en,
+          value: Number(category.id),
+        })),
+      };
+    } else if (input.faqId) {
       const faq = await findPublishedFaqById(input.faqId, session.location_slug);
-      if (!faq?.answer || faq.language_code !== input.languageCode) {
+      if (!faq?.answer || faq.language_code !== responseLanguageCode) {
         return Response.json({ error: { code: "FAQ_NOT_FOUND" } }, { status: 404 });
       }
       const related = await listRelatedPublishedFaqs(
         faq.id,
-        input.languageCode,
+        responseLanguageCode,
         session.location_slug,
       );
       response = {
@@ -115,30 +140,30 @@ export async function POST(request: Request) {
           question: sanitizePlainText(item.question, 500),
         })),
         quickReplies: [
-          { type: "support", label: input.languageCode === "hi" ? "क्या आपको और सहायता चाहिए?" : "Still need help?" },
-          { type: "lead", label: input.languageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
+          { type: "support", label: responseLanguageCode === "hi" ? "क्या आपको और सहायता चाहिए?" : "Still need help?" },
+          { type: "lead", label: responseLanguageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
         ],
       };
     } else if (isSupportRequest(userText)) {
       response = {
         type: "support",
-        text: supportStatusCopy(mode, input.languageCode),
+        text: supportStatusCopy(mode, responseLanguageCode),
         matchType: "fallback",
         quickReplies: [
-          { type: "lead", label: input.languageCode === "hi" ? "कॉलबैक/पूछताछ भेजें" : "Request a callback / send an enquiry" },
-          { type: "menu", label: input.languageCode === "hi" ? "मुख्य मेनू" : "Main menu" },
+          { type: "lead", label: responseLanguageCode === "hi" ? "कॉलबैक/पूछताछ भेजें" : "Request a callback / send an enquiry" },
+          { type: "menu", label: responseLanguageCode === "hi" ? "मुख्य मेनू" : "Main menu" },
         ],
       };
     } else {
       const [categories, faqs, keywords] = await Promise.all([
         listPublishedCategories(),
-        listPublishedFaqs(input.languageCode, session.location_slug),
-        listPublishedFaqKeywords(input.languageCode, session.location_slug),
+        listPublishedFaqs(responseLanguageCode, session.location_slug),
+        listPublishedFaqKeywords(responseLanguageCode, session.location_slug),
       ]);
       const categoryOptions = categories.map((category) => ({
         id: Number(category.id),
         slug: category.slug,
-        label: input.languageCode === "hi" ? category.display_name_hi : category.display_name_en,
+        label: responseLanguageCode === "hi" ? category.display_name_hi : category.display_name_en,
       }));
 
       if (input.categoryId) {
@@ -146,17 +171,17 @@ export async function POST(request: Request) {
         response = category
           ? await categoryResponse(
               category.id,
-              input.languageCode === "hi" ? category.display_name_hi : category.display_name_en,
-              input.languageCode,
+              responseLanguageCode === "hi" ? category.display_name_hi : category.display_name_en,
+              responseLanguageCode,
               session.location_slug,
             )
           : {
               type: "fallback",
-              text: fallbackCopy(input.languageCode),
+              text: fallbackCopy(responseLanguageCode),
               matchType: "fallback",
               quickReplies: categories.map((item) => ({
                 type: "category",
-                label: input.languageCode === "hi" ? item.display_name_hi : item.display_name_en,
+                label: responseLanguageCode === "hi" ? item.display_name_hi : item.display_name_en,
                 value: Number(item.id),
               })),
             };
@@ -181,7 +206,7 @@ export async function POST(request: Request) {
         if (match.type === "faq") {
           const related = await listRelatedPublishedFaqs(
             match.faq.id,
-            input.languageCode,
+            responseLanguageCode,
             session.location_slug,
           );
           response = {
@@ -194,29 +219,29 @@ export async function POST(request: Request) {
               question: sanitizePlainText(item.question, 500),
             })),
             quickReplies: [
-              { type: "support", label: input.languageCode === "hi" ? "क्या आपको और सहायता चाहिए?" : "Still need help?" },
-              { type: "lead", label: input.languageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
+              { type: "support", label: responseLanguageCode === "hi" ? "क्या आपको और सहायता चाहिए?" : "Still need help?" },
+              { type: "lead", label: responseLanguageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
             ],
           };
         } else if (match.type === "category") {
           response = await categoryResponse(
             match.category.id,
             match.category.label,
-            input.languageCode,
+            responseLanguageCode,
             session.location_slug,
           );
         } else {
           response = {
             type: "fallback",
-            text: fallbackCopy(input.languageCode),
+            text: fallbackCopy(responseLanguageCode),
             matchType: "fallback",
             quickReplies: [
               ...categories.map((category) => ({
                 type: "category",
-                label: input.languageCode === "hi" ? category.display_name_hi : category.display_name_en,
+                label: responseLanguageCode === "hi" ? category.display_name_hi : category.display_name_en,
                 value: Number(category.id),
               })),
-              { type: "lead", label: input.languageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
+              { type: "lead", label: responseLanguageCode === "hi" ? "पूछताछ भेजें" : "Send an enquiry" },
             ],
           };
           await createAuditLog("faq_unmatched", session.id, { messageId: inboundId });
