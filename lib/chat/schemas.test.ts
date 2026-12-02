@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   agentConversationLocationSchema,
+  messageSchema,
   sessionSchema,
   videoCallRequestSchema,
   videoCallRescheduleSchema,
 } from "./schemas";
+
+describe("chat message schema", () => {
+  it("accepts an FAQ menu request and rejects an empty message", () => {
+    const sessionToken = "a".repeat(64);
+
+    expect(messageSchema.safeParse({ sessionToken, faqMenu: true }).success).toBe(true);
+    expect(messageSchema.safeParse({
+      sessionToken,
+      text: "What vehicles does Urban Cruise offer?",
+      faqMode: true,
+    }).success).toBe(true);
+    expect(messageSchema.safeParse({ sessionToken }).success).toBe(false);
+  });
+});
 
 describe("chat location schemas", () => {
   it("defaults sessions without a website location to Global", () => {

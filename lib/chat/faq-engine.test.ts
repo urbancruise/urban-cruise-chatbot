@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchFaq, normalizePhrase } from "@/lib/chat/faq-engine";
+import { matchFaq, normalizePhrase, resolveFaqLanguageCode } from "@/lib/chat/faq-engine";
 import { resolveModeAt } from "@/lib/chat/business-hours";
 import type { BusinessHours } from "@/lib/repositories/chatbotBusinessHours";
 
@@ -46,6 +46,12 @@ describe("FAQ matching priority", () => {
 
   it("normalizes punctuation and spacing without losing Hindi letters", () => {
     expect(normalizePhrase("  कीमत—और   पैकेज! ")).toBe("कीमत और पैकेज");
+  });
+
+  it("uses Hindi for a Devanagari FAQ query even when English is selected", () => {
+    expect(resolveFaqLanguageCode("क्या मैं वाहन बुक कर सकता हूँ?", "en", true)).toBe("hi");
+    expect(resolveFaqLanguageCode("Could I book a vehicle?", "hi", true)).toBe("hi");
+    expect(resolveFaqLanguageCode("क्या मैं वाहन बुक कर सकता हूँ?", "en", false)).toBe("en");
   });
 });
 

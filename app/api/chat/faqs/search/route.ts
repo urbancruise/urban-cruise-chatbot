@@ -31,6 +31,7 @@ export async function GET(request: Request) {
         id: Number(faq.id),
         categoryId: Number(faq.category_id),
         question: sanitizePlainText(faq.question, 500),
+        answer: sanitizePlainText(faq.answer ?? ""),
       })),
     });
   } catch (error) {
