@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 8001",
+    "dev": "concurrently \"next dev --port 8001\" \"npm run dev:realtime\"",
     "dev:realtime": "node --env-file=.env.local scripts/realtime-server.mjs",
-    "dev:all": "concurrently \"npm run dev\" \"npm run dev:realtime\"",
+    "dev:all": "npm run dev",
     "build": "next build",
     "start": "next start --port 8001",
     "start:realtime": "node scripts/realtime-server.mjs",

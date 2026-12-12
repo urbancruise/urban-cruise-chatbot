@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { IconType } from "react-icons";
 import { HiSparkles } from "react-icons/hi2";
 import {
@@ -7,11 +6,6 @@ import {
   FaRegCalendarAlt,
   FaHeadset,
   FaCarSide,
-  FaCommentDots,
-  FaPlay,
-  FaArrowRight,
-  FaPaperPlane,
-  FaTimes,
 } from "react-icons/fa";
 
 const features: { icon: IconType; label: string }[] = [

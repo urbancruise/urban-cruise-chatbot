@@ -19,12 +19,6 @@ interface ChatConfig {
   consent?: { version: string };
 }
 
-interface Category {
-  id: number;
-  slug: string;
-  name: { en: string; hi: string };
-}
-
 export default function ChatWidget({
   open,
   onClose,
@@ -33,13 +27,11 @@ export default function ChatWidget({
   onClose: () => void;
 }) {
   const [config, setConfig] = useState<ChatConfig | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [languageCode, setLanguageCode] = useState<"en" | "hi">("en");
   const [sessionToken, setSessionToken] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [showLeadForm, setShowLeadForm] = useState(false);
   const [showFaqSearch, setShowFaqSearch] = useState(false);
-  const [categoryMenu, setCategoryMenu] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
@@ -120,17 +112,11 @@ export default function ChatWidget({
     let active = true;
     async function initialize() {
       try {
-        const [configResponse, categoriesResponse] = await Promise.all([
-          fetch("/api/chat/config", { cache: "no-store" }),
-          fetch("/api/chat/faqs/categories", { cache: "no-store" }),
-        ]);
-        if (!configResponse.ok || !categoriesResponse.ok) {
+        const configResponse = await fetch("/api/chat/config", { cache: "no-store" });
+        if (!configResponse.ok) {
           throw new Error("Chat service is temporarily unavailable. Please try again later.");
         }
-        const [configData, categoryData] = await Promise.all([
-          configResponse.json(),
-          categoriesResponse.json(),
-        ]);
+        const configData = await configResponse.json();
         const storedToken = window.localStorage.getItem("urban-cruise-chat-session");
         let history: ChatMessage[] = [];
         let token = "";
@@ -166,7 +152,6 @@ export default function ChatWidget({
           window.localStorage.setItem("urban-cruise-chat-session", tokenToPersist);
         }
         setConfig(configData as ChatConfig);
-        setCategories(categoryData.categories as Category[]);
         setSessionToken(token);
         setMessages(history.length > 0 ? history : [{
           id: "welcome",
