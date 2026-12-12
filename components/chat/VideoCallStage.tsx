@@ -190,7 +190,7 @@ function useVideoCallRoom({ ticket, participantId }: UseVideoCallRoomOptions) {
         }
         streamRef.current = localStreamValue;
         setLocalStream(localStreamValue);
-        const socket = io(process.env.NEXT_PUBLIC_CHAT_REALTIME_URL || "http://localhost:5002", {
+        const socket = io(process.env.NEXT_PUBLIC_CHAT_REALTIME_URL || "http://localhost:8002", {
           auth: { ticket },
         });
         socketRef.current = socket;

@@ -160,7 +160,7 @@ export default function AgentInbox() {
         if (!response.ok || !data.ticket) throw new Error("Could not authenticate the agent call queue.");
         if (!active) return;
 
-        socket = io(process.env.NEXT_PUBLIC_CHAT_REALTIME_URL || "http://localhost:5002", {
+        socket = io(process.env.NEXT_PUBLIC_CHAT_REALTIME_URL || "http://localhost:8002", {
           auth: { ticket: data.ticket },
           transports: ["websocket", "polling"],
         });

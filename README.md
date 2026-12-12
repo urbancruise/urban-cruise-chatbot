@@ -49,14 +49,14 @@ The support widget routes chats to CMS agents from 09:00–21:00 India time and 
    npm run dev
    ```
 
-   The development server is available at `http://localhost:5001`.
+   The development server is available at `http://localhost:8001`.
 
 ### Scheduled video-call email
 
 The scheduled-call migration (`007_scheduled_video_calls.sql`) and video-room migration (`008_video_call_rooms.sql`) are applied by `npm run db:migrate`. Configure the following server-only values in `.env.local` and in the production chatbot app environment. Never commit SMTP credentials. For Gmail, use an app password rather than your account password.
 
 ```dotenv
-APP_BASE_URL=http://localhost:5001
+APP_BASE_URL=http://localhost:8001
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
 SMTP_USER=your-sender@gmail.com
@@ -92,20 +92,20 @@ For local development, add the following to the chatbot and CMS `.env.local` fil
 
 ```dotenv
 CHATBOT_REALTIME_SECRET=replace-with-a-long-random-secret
-CHATBOT_REALTIME_URL=http://127.0.0.1:5002
+CHATBOT_REALTIME_URL=http://127.0.0.1:8002
 ```
 
 In the chatbot `.env.local`, configure the Socket.IO service origin allowlist:
 
 ```dotenv
-CHATBOT_REALTIME_PORT=5002
-CHATBOT_REALTIME_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5000,http://localhost:5001
+CHATBOT_REALTIME_PORT=8002
+CHATBOT_REALTIME_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8000,http://localhost:8001
 ```
 
 Set this browser-facing URL in the chatbot, CMS, and website `.env.local` files:
 
 ```dotenv
-NEXT_PUBLIC_CHAT_REALTIME_URL=http://localhost:5002
+NEXT_PUBLIC_CHAT_REALTIME_URL=http://localhost:8002
 ```
 
 Run the chatbot app and realtime service in separate terminals:

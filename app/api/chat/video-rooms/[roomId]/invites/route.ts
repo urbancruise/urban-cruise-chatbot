@@ -27,8 +27,9 @@ export async function POST(request: Request, { params }: RouteContext) {
     const created = await createVideoCallInvite(roomIdParsed.data, tokenHash);
     if (!created) throw new ApiError("VIDEO_CALL_NOT_FOUND", 404);
     const baseUrl = process.env.APP_BASE_URL || new URL(request.url).origin;
-    const inviteUrl = new URL(`/video-call/invite/${inviteToken}`, baseUrl).toString();
-    return Response.json({ inviteUrl }, { headers: { "Cache-Control": "no-store" } });
+    const inviteUrl = new URL("/video-call/invite", baseUrl);
+    inviteUrl.searchParams.set("token", inviteToken);
+    return Response.json({ inviteUrl: inviteUrl.toString() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error);
   }

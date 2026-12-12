@@ -160,7 +160,7 @@ async function notifyAgent(
     return false;
   }
 
-  const realtimeUrl = (process.env.CHATBOT_REALTIME_URL || "http://127.0.0.1:5002").replace(/\/$/, "");
+  const realtimeUrl = (process.env.CHATBOT_REALTIME_URL || "http://127.0.0.1:8002").replace(/\/$/, "");
   try {
     const response = await fetch(`${realtimeUrl}/internal/publish`, {
       method: "POST",
